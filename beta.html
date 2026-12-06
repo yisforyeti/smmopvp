@@ -1340,6 +1340,9 @@
             // Re-fetching a guild (refresh tap / overlapping load) replaces its earlier entries instead of stacking duplicates.
             // This runs synchronously after the await, so two fetches can never interleave here.
             this.allAvail = this.allAvail.filter(p => p.guildId !== warId);
+            // The API returns members by recency, so queue this guild's players lowest level -> highest level
+            // (stable sort: equal levels keep API order). Done before the kill cap so the cap keeps the lowest levels.
+            attackable.sort((a, b) => Number(a.level) - Number(b.level));
             const inNext = new Set(this.allAvail.map(p => String(p.user_id))); // players already in Get Next (any guild)
             for(var j = 0; j < attackable.length; j++) {
                 let player = attackable[j];
