@@ -503,7 +503,7 @@
 </body>
 
 <script type="module">
-    const VERSION = 'v5.17.1'; // bump this when you ship a change
+    const VERSION = 'v5.18.0'; // bump this when you ship a change
     const STORAGE_KEY = 'gwp3.settings'; // same key as gwp3 so saved key/lists carry over
     const UI_KEY = 'gwp4.ui';
     const API_GAP_MS = 2000; // min gap between ANY two API calls => max 30/min (API limit is 40/min, see the rate limit tracker below)
@@ -672,6 +672,8 @@
         sheetBusy: false,
         sheetMsg: '',
         sheetMsgIsError: false,
+        priorityPromptDone: false, // once the player says no / cancel, don't ask again until the page is reloaded
+        priorityPromptOpen: false, // a confirm dialog is currently showing
         pendingSheet: null, // {priority:[ids], focus:[ids], names:{id:name}} waiting for OK / Cancel
         sheetNames: {}, // guild names from the sheet (used for guilds not currently at war)
         progress: { done: 0, total: 0, running: false },
@@ -1411,6 +1413,38 @@
             this.wars.forEach((w, i) => { pos[w.id] = i; });
             const rank = (p) => (p.guildId in pos) ? pos[p.guildId] : Number.MAX_SAFE_INTEGER;
             this.sortedDisplay = [...this.sortedDisplay].sort((a, b) => rank(a) - rank(b));
+            this.maybePromptPriority();
+        },
+        // True when "Add Priority to Get Next" is off and at least one usable target belongs to a Priority war
+        // (same filters as Get Next, just without the Priority exclusion).
+        hasHiddenPriorityTargets() {
+            if (this.addPriorityToNext || !this.priorityWarIds.length) return false;
+            const maxLv = this.effMax();
+            const ignoredPlayers = this.ignoredPlayerSet();
+            return this.allAvail.some(p =>
+                this.priorityWarIds.includes(p.guildId)
+                && p.level >= 1 && p.level <= maxLv
+                && !this.isAutoIgnored(p.guildId) && !this.ignoreWarIds.includes(p.guildId)
+                && !ignoredPlayers.has(String(parseInt(p.user_id, 10))));
+        },
+        // Asks (once per page load if the answer is No / Cancel) whether to turn on "Add Priority to Get Next".
+        maybePromptPriority() {
+            if (this.priorityPromptDone || this.priorityPromptOpen || !this.hasHiddenPriorityTargets()) return;
+            this.priorityPromptOpen = true;
+            // Deferred so the confirm dialog never blocks the list update that triggered it
+            setTimeout(() => {
+                let yes = false;
+                try {
+                    yes = window.confirm('There are targets from Priority wars, but "Add Priority to Get Next" is turned off, so they are not in Members / Get Next.\n\nTurn on "Add Priority to Get Next" now?');
+                } catch (e) { yes = false; }
+                this.priorityPromptOpen = false;
+                this.priorityPromptDone = true; // also after Yes, so un-ticking the box later doesn't re-ask
+                if (yes) {
+                    this.addPriorityToNext = true;
+                    this.saveSettings();
+                    this.applySort();
+                }
+            }, 0);
         },
         // Members / Get Next leave out Ignored guilds, and Priority guilds unless "Add Priority to Get Next" is on. Focus guilds are always included.
         isCapped(guildId) { // kill cap trimmed this guild's Get Next players
