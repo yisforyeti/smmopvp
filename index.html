@@ -110,6 +110,11 @@
         .getnext button { height: 52px; font-size: 18px; margin: 0; }
         .getnext .gn-main { flex: 1; min-width: 0; }
         .getnext .gn-skip { flex: 0 0 110px; padding: 0; }
+        /* Warning Threshold: next target's level is at/above the chosen % of your level -> orange Get Next button */
+        :root, :root[data-theme="dark"] { --warn-bg: #ff8c1a; --warn-bg-hover: #ffa040; --warn-text: #1a0f00; }
+        :root[data-theme="light"] { --warn-bg: #b34700; --warn-bg-hover: #8f3a00; --warn-text: #ffffff; }
+        button.warn, button.warn:hover, button.warn:focus, button.warn:active { background-color: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn-text); }
+        button.warn:hover { background-color: var(--warn-bg-hover); border-color: var(--warn-bg-hover); }
         .getnext-row.skip-left { flex-direction: row-reverse; } /* mobile option: Skip Guild on the left of Get Next */
         .modal-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.65); display: flex; align-items: center; justify-content: center; }
         .modal { background: var(--card-bg); width: min(560px, 100%); height: min(80vh, 720px); display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; }
@@ -331,6 +336,16 @@
                 <div v-if="sheetMsg" :class="sheetMsgIsError ? 'status-err' : 'status-ok'" style="margin-top: 6px; font-size: 14px;">{{sheetMsg}}</div>
             </div>
 
+            <div class="card">
+                <div class="card-title"><span>Warning Threshold</span><span class="help" tabindex="0" aria-label="Help" @click="openHelp('Warning Threshold', helpTexts.warn)">?<span class="help-tip">{{helpTexts.warn}}</span></span></div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <input type="text" inputmode="numeric" v-model="warnPct" @input="onWarnChange()" placeholder="Off" style="margin: 0; flex: 1;">
+                    <span style="font-weight: bold;">%</span>
+                </div>
+                <div style="margin-top: 6px; font-size: 14px; color: var(--muted-3);">{{helpTexts.warn}}</div>
+                <div v-if="warnProblem()" class="status-err" style="margin-top: 6px; font-size: 14px;">{{warnProblem()}}</div>
+            </div>
+
             <div class="card" v-for="s in sections" :key="s.key">
                 <div class="section-head" :style="{marginBottom: collapsed[s.key] ? '0' : ''}">
                     <span class="section-title" :style="{color: s.color}" role="button" tabindex="0" :aria-expanded="!collapsed[s.key]" @click="toggleSection(s.key)" @keyup.enter="toggleSection(s.key)"><span class="chev">{{collapsed[s.key] ? '\u25B8\uFE0E' : '\u25BE\uFE0E'}}</span>{{s.label}} ({{listFor(s.key).length}})</span>
@@ -423,7 +438,7 @@
         <div style="padding-right: 10%">
             <!-- ============ Desktop footer ============ -->
             <div class="getnext-desktop">
-                <button @click="getNext()" :disabled="sortedDisplay.length === 0">Get Next ({{sortedDisplay.length}})</button>
+                <button :class="{warn: warnActive()}" @click="getNext()" :disabled="sortedDisplay.length === 0">Get Next ({{sortedDisplay.length}})</button>
                 <button class="secondary gn-skip" @click="skipGuild()" :disabled="sortedDisplay.length === 0" :title="sortedDisplay.length ? 'Remove everyone in ' + sortedDisplay[0].guildName + ' from Get Next' : ''">Skip Guild</button>
             </div>
             <div class="desktop-footer">
@@ -446,7 +461,7 @@
 
 <div class="getnext" v-show="tab !== 'setup' && !denied">
     <div class="getnext-row" :class="{ 'skip-left': skipSide === 'left' }">
-        <button class="gn-main" @click="getNext()" :disabled="sortedDisplay.length === 0">Get Next ({{sortedDisplay.length}})</button>
+        <button class="gn-main" :class="{warn: warnActive()}" @click="getNext()" :disabled="sortedDisplay.length === 0">Get Next ({{sortedDisplay.length}})</button>
         <button class="secondary gn-skip" @click="skipGuild()" :disabled="sortedDisplay.length === 0">Skip Guild</button>
     </div>
 </div>
@@ -660,12 +675,14 @@
         skipSide: 'right', // mobile only: which side of Get Next the Skip Guild button sits on ('left' | 'right')
         addPriorityToNext: false, // include Priority guild members in Members / Get Next (Ignored guilds are always left out)
         ignorePlayerIds: '', // raw text: player IDs to never show or target (comma / semicolon / space separated)
+        warnPct: '33', // Warning Threshold: Get Next turns orange when the next target's level is >= this % of your level (blank = off)
         hideZeroAvail: false, // hide wars that finished loading and have 0 attackable (guilds still waiting for the API stay visible)
         helpTitle: '',
         helpText: '',
         helpTexts: {
             level: 'Leave blank for automatic (max = 120% of your level). Applies on the next load or Refresh.',
             ignore: 'Wars where our kills are above this number are treated as ignored, including Priority and Focus guilds. Tick "Hide the wars above" to also remove them from the Wars list. Blank = off.',
+            warn: "Warn when the target's level is X% of your level",
             sync: 'Replaces your Ignored, Priority and Focus lists with the Ignore, Priority and Focus tabs of the Helheim Google Sheet. You will be asked to confirm before anything changes.',
         },
         modalQuery: '',
@@ -770,6 +787,7 @@
                 this.hideAbove = s.hideAbove === true;
                 this.addPriorityToNext = s.addPriorityToNext === true;
                 this.hideZeroAvail = s.hideZeroAvail === true;
+                if (s.warnPct !== undefined) this.warnPct = s.warnPct == null ? '' : String(s.warnPct);
                 this.skipSide = s.skipSide === 'left' ? 'left' : 'right';
                 this.ignorePlayerIds = typeof s.ignorePlayerIds === 'string' ? s.ignorePlayerIds : '';
             } catch (e) {
@@ -790,6 +808,7 @@
                     hideAbove: this.hideAbove,
                     addPriorityToNext: this.addPriorityToNext,
                     hideZeroAvail: this.hideZeroAvail,
+                    warnPct: this.warnPct,
                     skipSide: this.skipSide,
                     ignorePlayerIds: this.ignorePlayerIds,
                 }));
@@ -1469,6 +1488,21 @@
         // guilds still waiting for their API call (availCount -1) and out-of-range 'ignored' wars are not affected.
         visibleWars() {
             return this.hideZeroAvail ? this.wars.filter(w => w.availCount !== 0) : this.wars;
+        },
+        onWarnChange() {
+            this.saveSettings();
+        },
+        warnProblem() {
+            const v = String(this.warnPct).trim();
+            return v !== '' && !/^\d+(\.\d+)?$/.test(v) ? 'Use a number only (e.g. 100) - invalid entries are ignored.' : '';
+        },
+        // True when the next Get Next target's level is >= warnPct% of your level.
+        warnActive() {
+            const v = String(this.warnPct).trim();
+            if (v === '' || !/^\d+(\.\d+)?$/.test(v)) return false;
+            const t = this.sortedDisplay[0];
+            if (!t || !this.myLevel) return false;
+            return Number(t.level) >= this.myLevel * Number(v) / 100;
         },
         onOptionChange() {
             this.saveSettings();
